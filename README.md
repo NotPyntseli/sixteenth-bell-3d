@@ -4,6 +4,8 @@ A walkable 3D fantasy campaign for 1 to 4 players sharing one screen. The party 
 
 Fights are turn-based and use fifth-edition rules with a 3D twenty-sided die. Five recorded voices read the story: a narrator and four characters.
 
+**Play it in your browser:** https://notpyntseli.github.io/sixteenth-bell-3d/
+
 ## Play it on your own computer
 
 The game needs no build step, but the browser must load it from a web server:
