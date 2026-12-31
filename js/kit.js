@@ -1,6 +1,7 @@
 // Loads the building kit and places thousands of its pieces cheaply (one BatchedMesh per material).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { surface } from './skins.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const WHITE = new THREE.Color(1, 1, 1);
@@ -69,25 +70,27 @@ export class Kit {
   }
   // Turns everything placed so far into a few big meshes inside `scene`. G.tint colours a whole material, G.glow sets how brightly windows shine.
   build(scene, G = {}) {
-    const T = {}, tone = m => T[m] ??= new THREE.Color(...(G.tint?.[m] || [1, 1, 1])), own = {}, col = new THREE.Color();
-    const matOf = m => { if (m === 'WindowGlass') { const x = own[m] ??= this.mats[m].clone(); x.emissiveIntensity = G.glow ?? .3; if (G.window) x.emissive.set(G.window); return x; } if (m === 'RoundTiles' && G.snow) { const x = own[m] ??= this.mats[m].clone(); x.map = null; x.color.set(0xf4fbff); return x; } return this.mats[m]; };
+    const T = {}, skin = G.skin, SK = skin ? { RoundTiles: ['Roofs_', skin.roof], Brick: ['Bricks_', [skin.wall]], UnevenBrick: ['Bricks_', [skin.stone]], RedBrick: ['Bricks_', [skin.red]], Wood: ['Wood_', skin.wood] } : {}, soft = m => SK[m] ? (G.keep ?? .42) : 1;
+    const tone = m => T[m] ??= new THREE.Color(1, 1, 1).lerp(new THREE.Color(...(G.tint?.[m] || [1, 1, 1])), soft(m)), own = {}, col = new THREE.Color();
+    const pick = (p, m) => { const l = SK[m]?.[1]; if (!l || l.length < 2) return 0; if (m === 'RoundTiles') return p.tint?.RoundTiles ? p.tint.RoundTiles.getHex() % 97 % l.length : 0; return (p.name.length + Math.floor(Math.abs(p.mx.elements[14]) / 7)) % l.length; };
+    const matOf = (m, v = 0) => { if (SK[m] && !(m === 'RoundTiles' && G.snow)) { const [pre, l] = SK[m]; return own[m + v] ??= new THREE.MeshStandardMaterial({ map: surface(pre + l[v]), bumpMap: surface(pre + l[v]), bumpScale: 2.2, roughness: .88, side: THREE.DoubleSide }); } if (m === 'WindowGlass') { const x = own[m] ??= this.mats[m].clone(); x.emissiveIntensity = G.glow ?? .3; if (G.window) x.emissive.set(G.window); return x; } if (m === 'RoundTiles' && G.snow) { const x = own[m] ??= this.mats[m].clone(); x.map = null; x.color.set(0xf4fbff); return x; } return this.mats[m]; };
     const use = {};
     for (const p of this.placed) for (const part of this.pieces[p.name]) {
-      const u = use[part.mat] ??= { geos: new Set(), list: [] }; u.geos.add(part.geo); u.list.push([part.geo, p]);
+      const u = use[part.mat + '#' + pick(p, part.mat)] ??= { geos: new Set(), list: [] }; u.geos.add(part.geo); u.list.push([part.geo, p]);
     }
     let tris = 0;
-    for (const [mat, { geos, list }] of Object.entries(use)) {
+    for (const [key, { geos, list }] of Object.entries(use)) { const [mat, vr] = key.split('#');
       let v = 0, ix = 0; for (const g of geos) { v += g.attributes.position.count; ix += g.index.count; }
-      const bm = new THREE.BatchedMesh(list.length, v, ix, matOf(mat)), id = new Map();
+      const bm = new THREE.BatchedMesh(list.length, v, ix, matOf(mat, +vr)), id = new Map();
       for (const g of geos) { if (g.index.array.BYTES_PER_ELEMENT !== 4) g.setIndex(new THREE.BufferAttribute(new Uint32Array(g.index.array), 1)); id.set(g, bm.addGeometry(g)); }
-      for (const [g, p] of list) { const i = bm.addInstance(id.get(g)); bm.setMatrixAt(i, p.mx); bm.setColorAt(i, col.copy(p.tint?.[mat] || WHITE).multiply(tone(mat))); tris += g.index.count / 3; }
+      for (const [g, p] of list) { const i = bm.addInstance(id.get(g)); bm.setMatrixAt(i, p.mx); bm.setColorAt(i, col.copy(WHITE).lerp(p.tint?.[mat] || WHITE, SK[mat] ? .6 : 1).multiply(tone(mat))); tris += g.index.count / 3; }
       bm.sortObjects = false; bm.castShadow = mat !== 'Glow' && mat !== 'Lume'; bm.receiveShadow = true; bm.frustumCulled = false; scene.add(bm);
     }
     for (const [key, list] of this.bins) {
-      const mn = key.split('|')[0], mm = own['b' + mn] ??= this.mats[mn].clone(); mm.color.copy(tone(mn)); const m = new THREE.Mesh(mergeGeometries(list), mm); m.castShadow = m.receiveShadow = true; scene.add(m);
+      const mn = key.split('|')[0], mm = own['b' + mn] ??= (SK[mn] ? matOf(mn) : this.mats[mn]).clone(); mm.color.copy(tone(mn)); const m = new THREE.Mesh(mergeGeometries(list), mm); m.castShadow = m.receiveShadow = true; scene.add(m);
     }
     const n = this.placed.length; this.placed = []; this.bins.clear();
-    return { pieces: n, triangles: tris };
+    return { pieces: n, triangles: tris, own: Object.values(own) };
   }
 }
 

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp } from './util.js';
+import { racesReady, being, poseBeing } from './races.js';
 
 const PI = Math.PI, sin = Math.sin, cos = Math.cos, V = (x, y, z) => new THREE.Vector3(x, y, z);
 const MAT = [new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, side: THREE.DoubleSide }), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .32, metalness: .8, side: THREE.DoubleSide }), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })];
@@ -19,7 +20,24 @@ class Part { // a rigid body part. kind: 0 cloth, skin and wood; 1 metal; 2 ligh
 const ball = new THREE.SphereGeometry(1, 14, 10), cyl = (b, t, h, n = 12, open) => new THREE.CylinderGeometry(t, b, h, n, 1, open), lathe = (p, n = 16) => new THREE.LatheGeometry(p.map(q => new THREE.Vector2(...q)), n), box = (a, b, c) => new THREE.BoxGeometry(a, b, c);
 const dark = (c, k) => new THREE.Color(c).multiplyScalar(k);
 
+function headgear(L, head) { // everything worn on the head, in the space of a head whose middle is at y .12
+  const top = L.tunic, gold = 0xe0b04a, steel = L.steel || 0xb4bcc4, T = L.tier || 0;
+  const D = (r, c, k, sc, y = .13, rx = -.4) => head.add(new THREE.SphereGeometry(1, 18, 10, 0, 6.29, 0, r), c, 0, y, -.02, [rx, 0, 0], sc, k);
+  ({
+    helm() { D(1.62, steel, 1, [.13, .16, .145], .13, -.1); head.metal(box(.02, .13, .02), steel, 0, .14, .135); if (T > 0) head.add(box(.03, .1, .28), 0xb8332c, 0, .3, -.03); if (T > 1) head.metal(cyl(.134, .134, .03, 18, true), gold, 0, .14, 0); },
+    horned() { D(1.6, 0x6b4a30, 0, [.13, .155, .142], .13, -.15); for (const a of [-1, 1]) head.add(new THREE.ConeGeometry(.035, .22, 8), 0xeee2c4, a * .16, .24, 0, [0, 0, a * -.7]); },
+    hood() { D(1.85, L.hood || dark(top, .75), 0, [.137, .162, .148], .125, -.55); head.add(lathe([[.21, -.13], [.15, -.03], [.11, .04]]), L.hood || dark(top, .75), 0, 0, -.01); },
+    wizard() { head.add(lathe([[0, .62], [.03, .5], [.09, .22], [.135, .02], [.28, -.02], [.28, -.03], [.13, -.01]], 20), top, 0, .2, -.015, [-.14, 0, 0]).add(cyl(.139, .13, .035, 18, true), gold, 0, .235, -.02, [-.14, 0, 0]); },
+    crown() { head.metal(cyl(.12, .128, .05, 16, true), gold, 0, .2, -.01, [-.1, 0, 0]); for (let i = 0; i < 7; i++) head.metal(new THREE.ConeGeometry(.018, .07, 5), gold, sin(i * .9) * .125, .255, cos(i * .9) * .125 - .01); head.glow(ball, L.gem || 0xff6a4d, 0, .215, .122, [0, 0, 0], [.018, .02, .01]); },
+    feather() { head.add(lathe([[0, .1], [.1, .08], [.13, 0], [.2, -.02], [.13, -.02]], 16), dark(top, .6), .01, .2, 0, [0, 0, -.14]).add(cyl(.001, .022, .32, 5), 0xf0e6cf, -.12, .35, -.07, [-.6, 0, .35], [1, 1, .3]); },
+    hard() { D(1.6, 0xff6a3d, 0, [.135, .15, .15], .16, 0); head.add(cyl(.145, .15, .012, 18), 0xff6a3d, 0, .165, .02).glow(ball, 0xfff2c0, 0, .23, .14, [0, 0, 0], [.03, .03, .02]); },
+    cap() { D(1.55, 0x2f4450, 0, [.13, .12, .142], .16, 0); head.add(new THREE.CylinderGeometry(.15, .15, .014, 16, 1, false, -1.1, 2.2), 0x22323b, 0, .172, .05); },
+    veil() { D(1.62, 0xe9e2ee, 0, [.127, .152, .137], .135, -.4); head.add(new THREE.CylinderGeometry(.12, .26, .62, 14, 1, true, 1.9, 2.5), 0xd9cfe2, 0, -.16, -.03).metal(cyl(.13, .13, .02, 16, true), gold, 0, .2, -.005, [-.2, 0, 0]); },
+    lampcap() { head.add(lathe([[0, .1], [.1, .08], [.125, 0], [.16, -.02], [.13, -.02]], 14), 0x8a3a2a, 0, .21, 0).add(cyl(.01, .01, .2, 5), 0x5a4030, 0, .36, .02, [.5, 0, 0]).glow(ball, 0xffb347, 0, .43, .1, [0, 0, 0], [.045, .06, .045]); },
+  })[L.hat]?.();
+}
 function human(L) {
+  if (racesReady() && L.race) return being(L, { Part, MAT, headgear });
   const skin = L.skin || 0xe3b08c, hair = L.hair || 0x4a3222, top = L.tunic, long = L.robe, w = L.wide || 1, gold = 0xe0b04a, steel = L.steel || 0xb4bcc4, T = L.tier || 0;
   const body = new Part(), hem = long ? .06 : .62;
   body.add(lathe(long ? [[.31, hem], [.27, .35], [.2, .8], [.165, 1.02], [.2, 1.25], [.195, 1.38], [.09, 1.46], [.06, 1.47]] : [[.235, hem], [.2, .8], [.175, 1], [.205, 1.25], [.2, 1.38], [.09, 1.46], [.06, 1.47]]), top, 0, 0, 0, [0, 0, 0], [w, 1, .72 * w]);
@@ -40,19 +58,7 @@ function human(L) {
   const cap = (r1, c, y = .13) => head.add(new THREE.SphereGeometry(1, 16, 10, 0, 6.29, 0, r1), c, 0, y, -.012, [-.32, 0, 0], [.116, .142, .127]);
   if (L.hat !== 'bald') cap(1.62, hair); if (L.longhair) head.add(ball, hair, 0, .06, -.075, [0, 0, 0], [.112, .19, .07]); if (L.bun) head.add(ball, hair, 0, .24, -.1, [0, 0, 0], [.06, .06, .055]);
   if (L.beard) head.add(ball, L.beard, 0, .015, .055, [.2, 0, 0], [.08, .1, .068]).add(box(.075, .018, .02), L.beard, 0, .076, .108);
-  const D = (r, c, k, sc, y = .13, rx = -.4) => head.add(new THREE.SphereGeometry(1, 18, 10, 0, 6.29, 0, r), c, 0, y, -.02, [rx, 0, 0], sc, k);
-  ({
-    helm() { D(1.62, steel, 1, [.13, .16, .145], .13, -.1); head.metal(box(.02, .13, .02), steel, 0, .14, .135); if (T > 0) head.add(box(.03, .1, .28), 0xb8332c, 0, .3, -.03); if (T > 1) head.metal(cyl(.134, .134, .03, 18, true), gold, 0, .14, 0); },
-    horned() { D(1.6, 0x6b4a30, 0, [.13, .155, .142], .13, -.15); for (const a of [-1, 1]) head.add(new THREE.ConeGeometry(.035, .22, 8), 0xeee2c4, a * .16, .24, 0, [0, 0, a * -.7]); },
-    hood() { D(1.85, L.hood || dark(top, .75), 0, [.137, .162, .148], .125, -.55); head.add(lathe([[.21, -.13], [.15, -.03], [.11, .04]]), L.hood || dark(top, .75), 0, 0, -.01); },
-    wizard() { head.add(lathe([[0, .62], [.03, .5], [.09, .22], [.135, .02], [.28, -.02], [.28, -.03], [.13, -.01]], 20), top, 0, .2, -.015, [-.14, 0, 0]).add(cyl(.139, .13, .035, 18, true), gold, 0, .235, -.02, [-.14, 0, 0]); },
-    crown() { head.metal(cyl(.12, .128, .05, 16, true), gold, 0, .2, -.01, [-.1, 0, 0]); for (let i = 0; i < 7; i++) head.metal(new THREE.ConeGeometry(.018, .07, 5), gold, sin(i * .9) * .125, .255, cos(i * .9) * .125 - .01); head.glow(ball, L.gem || 0xff6a4d, 0, .215, .122, [0, 0, 0], [.018, .02, .01]); },
-    feather() { head.add(lathe([[0, .1], [.1, .08], [.13, 0], [.2, -.02], [.13, -.02]], 16), dark(top, .6), .01, .2, 0, [0, 0, -.14]).add(cyl(.001, .022, .32, 5), 0xf0e6cf, -.12, .35, -.07, [-.6, 0, .35], [1, 1, .3]); },
-    hard() { D(1.6, 0xff6a3d, 0, [.135, .15, .15], .16, 0); head.add(cyl(.145, .15, .012, 18), 0xff6a3d, 0, .165, .02).glow(ball, 0xfff2c0, 0, .23, .14, [0, 0, 0], [.03, .03, .02]); },
-    cap() { D(1.55, 0x2f4450, 0, [.13, .12, .142], .16, 0); head.add(new THREE.CylinderGeometry(.15, .15, .014, 16, 1, false, -1.1, 2.2), 0x22323b, 0, .172, .05); },
-    veil() { D(1.62, 0xe9e2ee, 0, [.127, .152, .137], .135, -.4); head.add(new THREE.CylinderGeometry(.12, .26, .62, 14, 1, true, 1.9, 2.5), 0xd9cfe2, 0, -.16, -.03).metal(cyl(.13, .13, .02, 16, true), gold, 0, .2, -.005, [-.2, 0, 0]); },
-    lampcap() { head.add(lathe([[0, .1], [.1, .08], [.125, 0], [.16, -.02], [.13, -.02]], 14), 0x8a3a2a, 0, .21, 0).add(cyl(.01, .01, .2, 5), 0x5a4030, 0, .36, .02, [.5, 0, 0]).glow(ball, 0xffb347, 0, .43, .1, [0, 0, 0], [.045, .06, .045]); },
-  })[L.hat]?.();
+  headgear(L, head);
   const arm = side => {
     const p = new Part(), slv = L.bare ? skin : top;
     p.add(ball, top, 0, 0, 0, [0, 0, 0], [.07, .075, .07]).add(cyl(.052, .064, .3), slv, 0, -.15, 0).add(ball, slv, 0, -.3, 0, [0, 0, 0], [.052, .052, .052]);
@@ -75,7 +81,7 @@ const TOOL = {
   axe: T => p => { p.add(cyl(.022, .02, 1.25), W, 0, .35, 0); for (const s of [-1, 1]) p.metal(new THREE.CylinderGeometry(.24, .24, .03, 16, 1, false, -.75, 1.5), ST, s * .02, .85, 0, [PI / 2, s > 0 ? PI / 2 : -PI / 2, 0]); p.metal(cyl(.035, .035, .2), 0x6a6f75, 0, .85, 0); if (T) p.glow(cyl(.024, .024, .5, 8), T > 1 ? 0xffb347 : 0xff7a4d, 0, .45, 0); },
   mace: T => p => { p.add(cyl(.02, .02, .6), W, 0, .2, 0).metal(ball, ST, 0, .55, 0, [0, 0, 0], [.085, .1, .085]); for (let i = 0; i < 7; i++) p.metal(box(.02, .16, .07), ST, sin(i * .9) * .08, .55, cos(i * .9) * .08, [0, i * .9, 0]); if (T) p.glow(ball, 0xfff0b0, 0, .69, 0, [0, 0, 0], [.04, .05, .04]); },
   staff: (c, T) => p => { p.add(cyl(.02, .024, 1.75), W, 0, .28, 0).add(new THREE.TorusGeometry(.085, .018, 6, 14, 4.6), W, 0, 1.22, 0, [0, 0, -.75]).glow(new THREE.IcosahedronGeometry(1, 1), c, 0, 1.22, 0, [0, 0, 0], [.055 + T * .012, .07 + T * .015, .055 + T * .012]); if (T > 1) for (let i = 0; i < 3; i++) p.glow(ball, c, sin(i * 2.1) * .15, 1.3 + cos(i * 2.1) * .12, 0, [0, 0, 0], [.018, .018, .018]); },
-  bow: T => p => { p.add(new THREE.TorusGeometry(.62, .02, 6, 26, 2.3), W, 0, 0, -.36, [0, -PI / 2, 0], [1, 1, 1]); const q = p.g[0][p.g[0].length - 1]; q.applyMatrix4(new THREE.Matrix4().makeRotationX(1.15 - PI / 2 + PI / 2)); p.add(cyl(.004, .004, 1.1, 4), 0xefe6d0, 0, 0, -.08); if (T) p.glow(ball, 0x9fffa8, 0, 0, .25, [0, 0, 0], [.02, .09, .02]); },
+  bow: T => p => { const g = new THREE.TorusGeometry(.62, .02, 6, 26, 2).rotateZ(-1).rotateY(-PI / 2).translate(0, 0, -.62); p.add(g, W).add(cyl(.028, .028, .16), 0x2b1c12).add(cyl(.004, .004, 1.04, 4), 0xefe6d0, 0, 0, -.285); if (T) for (const y of [-.4, .4]) p.glow(ball, 0x9fffa8, 0, y, -.14, [0, 0, 0], [.024, .05, .024]); },
   pole: T => p => { p.add(cyl(.022, .022, 1.9), W, 0, .1, 0); for (const y of [-.8, 1]) p.metal(cyl(.028, .028, .14), 0xe0b04a, 0, y, 0); },
   hook: () => p => { p.add(cyl(.02, .02, 1.8), W, 0, .3, 0).metal(new THREE.ConeGeometry(.03, .24, 7), ST, 0, 1.3, 0).metal(new THREE.TorusGeometry(.09, .018, 6, 12, 3.6), ST, .07, 1.15, 0, [0, 0, 1.4]); },
   lute: () => p => { p.add(ball, 0xb87333, 0, .0, .02, [0, 0, 0], [.16, .2, .075]).add(cyl(.02, .024, .42, 8), 0x5b3a22, 0, .36, .02).add(cyl(.045, .045, .008, 12), 0x2a1c14, 0, .05, .096, [PI / 2, 0, 0]); },
@@ -87,9 +93,10 @@ const TOOL = {
 };
 export const HUE = [0xb04434, 0x3a857c, 0xc9933a, 0x77639f];
 const SKIN = [0xe0ac88, 0xa8704c, 0xf0cba8, 0x7d5138], HAIR = [0x4a3222, 0x1f1712, 0xb5803f, 0x120e0c];
-export function hero(cls, seat, tier = 0) {
+export const bare = human;
+export function hero(cls, seat, tier = 0, looks = 0) {
   if (cls === 'mate') return npc('tove', 1);
-  const c = HUE[seat], T = tier, base = { skin: SKIN[seat], hair: HAIR[seat], tunic: c, tier: T, longhair: seat % 2 === 1 }, D = 0x2b3136;
+  const c = HUE[seat], T = tier, base = { ...looks, skin: SKIN[seat], hair: HAIR[seat], tunic: c, tier: T, longhair: seat % 2 === 1 }, D = 0x2b3136;
   const L = ({
     barbarian: { wide: 1.14, h: 1.05, fur: 1, bare: 1, bracer: 0x5b3a22, hat: T ? 'horned' : null, longhair: 1, beard: seat % 2 ? 0 : HAIR[seat], right: TOOL.axe(T), legs: 0x5a4634 },
     bard: { hat: 'feather', sash: 0xf0e2b8, cape: T ? 0x6b2742 : 0, right: TOOL.sword(.7, .03, T), left: TOOL.lute(), tiltL: .3 },
@@ -106,15 +113,16 @@ export function hero(cls, seat, tier = 0) {
   })[cls];
   const u = human({ ...base, ...L }); u.kind = cls === 'ranger' ? 'bow' : ['druid', 'cleric', 'sorcerer', 'warlock', 'wizard'].includes(cls) ? 'cast' : 'melee'; u.two = ['barbarian', 'fighter', 'monk'].includes(cls); u.spell = { druid: 0x9be87a, cleric: 0xffe9a0, sorcerer: 0xff8a4a, warlock: 0xb98bff, wizard: 0xff9a4a }[cls]; return u;
 }
+const FOLK = { tove: { race: 'human', female: 1, tone: 0 }, hob: { race: 'human', tone: 0, hairTint: 0xffffff }, wick: { race: 'orc', tone: 0, bulk: 0 }, isolde: { race: 'elf', female: 1, tone: 2 } };
 export function npc(id, fighter) {
-  const u = human({
+  const u = human({ ...{
     tove: { skin: 0xf0cba8, hair: 0xc98a4a, bun: 1, tunic: 0x31556b, vest: 0xff6a3d, legs: 0x2b3a46, hat: 'hard', pack: !fighter, right: fighter ? TOOL.hook() : null, tilt: .8, h: .98 },
     hob: { skin: 0xc99a78, hair: 0xd9d6cf, beard: 0xe6e3dc, tunic: 0x4b5d52, cape: 0x33443c, legs: 0x3a3a34, hat: 'cap', wide: 1.1, right: TOOL.oar(), tilt: .12 },
     wick: { skin: 0x8fb35a, hair: 0x4b3a22, goblin: 1, eyes: 0xffe28a, tunic: 0xb5472f, sash: 0xf2c04d, legs: 0x4a3a30, hat: 'lampcap', h: .66, wide: 1.05, left: TOOL.slate(), tiltL: -.3, right: TOOL.lantern(), tilt: 0 },
     isolde: { skin: 0xe6cfc4, hair: 0x8a8494, longhair: 1, robe: 1, tunic: 0x6d4a7a, trim: 0xe0b04a, cape: 0x4c335a, hat: 'veil', h: 1.08, right: TOOL.bellhammer(), tilt: 1 },
-  }[id]); u.kind = 'melee'; return u;
+  }[id], ...FOLK[id] }); u.kind = 'melee'; return u;
 }
-export function townsfolk(r) { const q = a => a[r() * a.length | 0]; return human({ skin: q(SKIN), hair: q([...HAIR, 0x8a8a86]), tunic: q([0x7a5a3a, 0x48606b, 0x7b3a35, 0x5a6b3e, 0x8a7a4a, 0x5b4a6b]), robe: r() < .45, longhair: r() < .5, bun: r() < .3, beard: r() < .3 ? q([0x4a3222, 0x9a9a94]) : 0, hat: q([null, null, 'hood', 'cap', 'feather']), h: .92 + r() * .14, wide: .95 + r() * .2 }); }
+export function townsfolk(r) { const q = a => a[r() * a.length | 0]; const race = q(['human', 'human', 'elf', 'orc']); return human({ race, female: r() < .5, tone: r() * (race === 'human' ? 4 : 3) | 0, bulk: r() * .6, skin: q(SKIN), hair: q([...HAIR, 0x8a8a86]), tunic: q([0x7a5a3a, 0x48606b, 0x7b3a35, 0x5a6b3e, 0x8a7a4a, 0x5b4a6b]), robe: r() < .45, longhair: r() < .5, bun: r() < .3, beard: r() < .3 ? q([0x4a3222, 0x9a9a94]) : 0, hat: q([null, null, 'hood', 'cap', 'feather']), h: .92 + r() * .14, wide: .95 + r() * .2 }); }
 
 // ---- creatures ----
 let NOISE = null, TEX = {}; export const useTextures = t => { NOISE = t.Noise; TEX = t; };
@@ -208,7 +216,7 @@ export const boss = ch => monster(ch.boss.arch, ch.id === 'lantern' ? '#ffdf9c' 
 
 // ---- movement. u.act = { k: name, t: 0..1 } is set by the fight; speed is metres per second ----
 export function pose(u, dt, t, speed) {
-  if (u.human) return poseHuman(u, dt, t, speed); const b = u.b, w = u.stride = (u.stride || 0) + (Math.min(speed, 5) - (u.stride || 0)) * Math.min(1, dt * 8), a = u.act, k = a ? a.t : 0, strike = a?.k === 'swing' ? sin(Math.min(1, k * 1.15) * PI) : 0; u.ph += dt * (1.5 + w * 2.6);
+  if (u.human) { poseHuman(u, dt, t, speed); if (u.being) poseBeing(u, dt, t); return; } const b = u.b, w = u.stride = (u.stride || 0) + (Math.min(speed, 5) - (u.stride || 0)) * Math.min(1, dt * 8), a = u.act, k = a ? a.t : 0, strike = a?.k === 'swing' ? sin(Math.min(1, k * 1.15) * PI) : 0; u.ph += dt * (1.5 + w * 2.6);
   const T = t + u.ph * 0 + (u.off ??= Math.random() * 9), hov = b.userData.hover; b.position.y = (hov ? hov + sin(T * 1.5) * hov * .6 : Math.abs(sin(u.ph)) * .05 * w * .4) ; b.rotation.x = strike * .22; b.rotation.z = sin(T * 1.7) * .02;
   for (const m of b.children) { const d = m.userData;
     if (d.step) { const [ph, ax, amp] = d.step; const v = sin(u.ph * 2 + ph) * amp * Math.min(1, w * .5); if (ax === 'x') m.rotation.x = d.step[3] + v; else { m.rotation.x = v * .6; m.rotation.z = d.step[4] + Math.max(0, cos(u.ph * 2 + ph)) * amp * Math.min(1, w * .5); } }
@@ -225,12 +233,12 @@ export function pose(u, dt, t, speed) {
 }
 function poseHuman(u, dt, t, speed) {
   const R = u.rig, [la, ra] = R.arms, a = u.act, k = a ? a.t : 0; u.stride = (u.stride || 0) + (speed - (u.stride || 0)) * Math.min(1, dt * 9); u.ph += dt * (1.4 + u.stride * 2.5);
-  const s = sin(u.ph), A = clamp(u.stride * .2, 0, R.long ? .24 : .95), br = sin(t * 1.6 + (u.off ??= Math.random() * 9));
+  const s = sin(u.ph), A = clamp(u.stride * .2, 0, R.long ? .24 : R.robe ? .27 : .95), br = sin(t * 1.6 + (u.off ??= Math.random() * 9));
   R.legs[0].rotation.x = s * A; R.legs[1].rotation.x = -s * A; la.rotation.set(-s * A * .8 + br * .03 + (R.right ? -.16 : 0), 0, -.1); ra.rotation.set(s * A * .8 - br * .03 + (R.left ? -.16 : 0), 0, .1);
   R.up.position.y = br * .006 - Math.abs(s) * A * .03; R.up.rotation.set(A * .12, s * A * .12, 0); R.pivot.position.y = Math.abs(cos(u.ph)) * A * .06; R.head.rotation.x = br * .02; R.head.rotation.y += ((u.look || 0) - R.head.rotation.y) * Math.min(1, dt * 5);
   if (u.ready && !a) { la.rotation.x -= .45; ra.rotation.x -= .35; R.up.rotation.x += .1; R.legs[0].rotation.x += .2; R.legs[1].rotation.x -= .22; R.up.position.y -= .02; }
   if (u.talk && !a) { const g = Math.max(0, sin(t * 2.1)) ** 2; ra.rotation.x = -.35 - g * .75; ra.rotation.z = .2 + g * .25; R.head.rotation.x = sin(t * 5) * .04; }
-  if (!a) return; const h = sin(k * PI);
+  u.k = k; if (!a) return; const h = sin(k * PI);
   if (a.k === 'swing') { const wind = k < .42 ? k / .42 : 1, cut = k < .42 ? 0 : Math.min(1, (k - .42) / .2), out = k > .78 ? (k - .78) / .22 : 0, v = (-.3 - 2.3 * wind + 2.9 * cut) * (1 - out) - .16 * out; la.rotation.x = v; la.rotation.z = -.1 + cut * .45 * (1 - out); if (u.two) { ra.rotation.x = v; ra.rotation.y = .5; } R.up.rotation.y = (.55 * wind - 1.1 * cut) * (1 - out); R.up.rotation.x = (-.12 * wind + .42 * cut) * (1 - out); R.legs[0].rotation.x = -.5 * cut * (1 - out); R.legs[1].rotation.x = .4 * cut * (1 - out); }
   if (a.k === 'bow') { const d = Math.min(1, k * 2.4), o = k > .7 ? (k - .7) / .3 : 0; ra.rotation.set(-1.5 * d * (1 - o), 0, .1); la.rotation.set(-1.45 * d * (1 - o), .5 * d, 0); R.up.rotation.y = -.35 * d * (1 - o); }
   if (a.k === 'cast') { la.rotation.x = -2.6 * h; ra.rotation.x = -2.3 * h; ra.rotation.z = .1 + .5 * h; R.pivot.position.y += h * .22; R.head.rotation.x = -.25 * h; R.up.rotation.x = -.12 * h; }

@@ -76,7 +76,7 @@ function sheet(h, level, done) {
     case 'mate': w('Boathook', half, '1d8', P); hl('Patch Up', T + 1 + 'd8+3', 3); break;
   }
   s.save = k => m[k] + (c.sv.includes(k) || (h.cls === 'monk' && level >= 14) ? pb : 0);
-  s.skill = k => m[SK[k]] + (c.sk.includes(k) ? pb * (c.ex || 1) : h.cls === 'bard' && level >= 2 ? Math.floor(pb / 2) : 0);
+  s.known = [...c.sk, ...(RACE[h.race]?.sk || []).filter(k => !c.sk.includes(k))]; s.skill = k => m[SK[k]] + (s.known.includes(k) ? pb * (c.ex || 1) : h.cls === 'bard' && level >= 2 ? Math.floor(pb / 2) : 0);
   s.potion = level >= 15 ? '10d4+20' : level >= 11 ? '8d4+8' : level >= 5 ? '4d4+4' : '2d4+2';
   return s;
 }
@@ -120,6 +120,7 @@ function foeTurn(f, heroes) {
   else for (const a of x.atk) for (let q = 0; q < a.n; q++) { const u = up(); if (!u.length || f.over) break; const [k, h] = u[Math.floor(rnd() * u.length)], s = sheet(h, lvl, f.done), r = d20(f.dodge[k] ? -1 : 0), crit = r === 20, hit = crit || (r !== 1 && r + a.hit >= s.ac); ev.push({ t: 'atk', by: x.id, to: k, r, tot: r + a.hit, ac: s.ac, hit, crit, name: a.name }); if (hit) { let n = 0; for (const z of a.dice) n += roll(z, crit); n = Math.max(1, Math.round(n * x.mult)); if (h.cls === 'rogue' && lvl >= 5 && f.buffs[k + 'ud'] !== f.round) { f.buffs[k + 'ud'] = f.round; n = Math.floor(n / 2) } hurtHero(f, k, h, n, ev, heroes, lvl) } }
   if (!f.over) next(f, heroes); return ev;
 }
-const R = { SK, AB, CLS, FEAT, mod, prof, d, roll, tuned, sheet, start, cur, act, foeTurn, next, bossFor, TUNE, USES, seed: s => { if (s == null) rnd = Math.random; else { let a = s >>> 0; rnd = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } } } };
+const RACE = { human: { n: 'Human', sk: [] }, elf: { n: 'Elf', sk: ['Perception'] }, orc: { n: 'Half-orc', sk: ['Intimidation'] } }; // SRD 5.1: Keen Senses, Menacing
+const R = { SK, AB, CLS, RACE, FEAT, mod, prof, d, roll, tuned, sheet, start, cur, act, foeTurn, next, bossFor, TUNE, USES, seed: s => { if (s == null) rnd = Math.random; else { let a = s >>> 0; rnd = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } } } };
 if (typeof module !== 'undefined') module.exports = R; else root.RULES = R;
 })(typeof window !== 'undefined' ? window : this);

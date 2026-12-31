@@ -5,6 +5,7 @@ import { Frame } from './kit.js';
 import { World, corners } from './world.js';
 import { rng, clamp } from './util.js';
 import * as H from './houses.js';
+import { SKIN, surface } from './skins.js';
 
 export const LEN = 104;
 const PI = Math.PI, c = h => new THREE.Color(h), V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -35,6 +36,8 @@ export const THEME = [
 
 // Pull the colours back a little so stone still reads as stone and wood as wood
 for (const t of THEME) { for (const k in t.tint) t.tint[k] = t.tint[k].map(v => v > 1.3 ? v : v + (1 - v) * .34); const soft = (h, k) => new THREE.Color(h).lerp(new THREE.Color(1, 1, 1), k).getHex(); t.sun[0] = soft(t.sun[0], .22); t.hemi[0] = soft(t.hemi[0], .24); t.hemi[1] = soft(t.hemi[1], .12); t.ground[1] = soft(t.ground[1], .1); t.road[1] = soft(t.road[1], .22); }
+
+THEME.forEach((t, i) => { t.skin = SKIN[i]; });
 
 // ---- what makes each ward itself ----
 const DRESS = {
@@ -156,7 +159,7 @@ export function buildWard(kit, i, story, bellGeo) {
     i, group, world, ticks, lights, bell, bm, box, th, stats,
     spots: { try: at(-18, -3.6), fight: at(-42), choice: at(-65, 3.4), boss: at(-76), bell: i === 15 ? at(-84) : bellAt.clone().add(V(2.4, 0, .6)), gate: at(-LEN - 1.5), chest },
     arena: { fight: at(-46), boss: at(-84) },
-    dispose() { group.traverse(o => { if (o.isBatchedMesh || o.isInstancedMesh) o.dispose(); else if (o.isMesh && o.userData.own) { o.geometry.dispose(); } }); trash.forEach(x => x.dispose?.()); group.removeFromParent(); }
+    dispose() { group.traverse(o => { if (o.isBatchedMesh || o.isInstancedMesh) o.dispose(); else if (o.isMesh && o.userData.own) { o.geometry.dispose(); } }); trash.forEach(x => x.dispose?.()); stats.own.forEach(x => x.dispose()); group.removeFromParent(); }
   };
 }
 const solo = (kit, name) => { const g = new THREE.Group(); for (const p of kit.pieces[name]) { const m = new THREE.Mesh(p.geo, kit.mats[p.mat]); m.castShadow = m.receiveShadow = true; g.add(m); } return g; };
@@ -168,25 +171,25 @@ export function buildGate(kit, i) {
   const s = new THREE.Shape(); s.moveTo(-3, 3.2); s.absarc(0, 3.2, 2.9, PI, 0, true); s.lineTo(3, 3.2); s.lineTo(3, 8.4); s.lineTo(-3, 8.4); s.closePath(); g.shape('Brick', new THREE.ExtrudeGeometry(s, { depth: 3, bevelEnabled: false, curveSegments: 18 }), 0, 0, -1.5);
   for (let k = -1; k < 2; k++) g.block('Brick', k * 2, 8.4, 1.3, 1, .8, .4).block('Brick', k * 2, 8.4, -1.3, 1, .8, .4);
   for (const a of [-1, 1]) { g.put('Banner', a * 5, 8.4, 2.35, 0, 1.1).put('Banner', a * 5, 8.4, -2.35, PI, 1.1); g.put('LampPole', a * 3.4, 0, 3, a > 0 ? PI : 0, 1, { Lume: c(th.lamp) }); }
-  kit.build(group, th); const port = new THREE.Group(); for (let k = -1; k < 2; k++) for (const p of kit.pieces.Prop_MetalFence_Simple) { const m = new THREE.Mesh(p.geo, kit.mats[p.mat]); m.position.x = k * 1.93; m.scale.y = 2.1; m.castShadow = true; port.add(m); }
-  group.add(port); return { group, port, lift: 0, want: 0, dispose() { group.traverse(o => { if (o.isBatchedMesh) o.dispose(); }); group.removeFromParent(); } };
+  const { own } = kit.build(group, th); const port = new THREE.Group(); for (let k = -1; k < 2; k++) for (const p of kit.pieces.Prop_MetalFence_Simple) { const m = new THREE.Mesh(p.geo, kit.mats[p.mat]); m.position.x = k * 1.93; m.scale.y = 2.1; m.castShadow = true; port.add(m); }
+  group.add(port); return { group, port, lift: 0, want: 0, dispose() { group.traverse(o => { if (o.isBatchedMesh) o.dispose(); }); own.forEach(x => x.dispose()); group.removeFromParent(); } };
 }
 
 function ground(kit, i, th) {
-  const X = kit.tex, [gt, gc, gs] = th.ground, [rt, rc] = th.road, m = new THREE.MeshStandardMaterial({ roughness: th.storm ? .35 : .93 }), nrm = X[rt + '_n'] || X.Brick_n;
+  const X = kit.tex, [gt, gc, gs] = th.ground, [rt, rc] = th.road, m = new THREE.MeshStandardMaterial({ roughness: th.storm ? .35 : .93 }), s0 = th.skin, bare = [1, 8].includes(i), white = (h, k) => c(h).lerp(c(0xffffff), k);
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { tG: { value: X[gt] }, tR: { value: X[rt] }, tRN: { value: nrm }, tP: { value: X.Brick }, tN: { value: X.Noise }, cG: { value: c(gc) }, cR: { value: c(rc) }, uP: { value: PLAZA.map(p => new THREE.Vector2(...p)) } });
+    Object.assign(s.uniforms, { tG: { value: bare ? X.Noise : surface('Grass_' + s0.grass[0]) }, tV: { value: surface('Grass_' + s0.grass[s0.grass.length - 1]) }, tW: { value: surface('Grass_' + s0.grass[1]) }, tR: { value: surface('Tile_' + s0.road) }, tP: { value: surface('Tile_' + s0.plaza) }, tN: { value: X.Noise }, cG: { value: white(gc, bare ? 0 : .55) }, cR: { value: white(rc, .4) }, uP: { value: PLAZA.map(p => new THREE.Vector2(...p)) } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=position;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vW; uniform sampler2D tG,tR,tRN,tP,tN; uniform vec3 cG,cR; uniform vec2 uP[4]; vec3 gN;`)
+      varying vec3 vW; uniform sampler2D tG,tV,tW,tR,tP,tN; float lum(vec3 q){return dot(q,vec3(.3,.6,.1));} uniform vec3 cG,cR; uniform vec2 uP[4]; vec3 gN;`)
       .replace('#include <map_fragment>', `vec2 P=vW.xz; float rx=5.*sin(P.y*${(2 * PI / LEN).toFixed(6)}), hw=4.3, pz=0.;
         for(int k=0;k<4;k++){ float d=P.y-uP[k].x, q=uP[k].y*uP[k].y-d*d; if(q>0.) hw=max(hw,sqrt(q)); pz=max(pz,1.-smoothstep(uP[k].y-1.6,uP[k].y-1.2,length(P-vec2(5.*sin(uP[k].x*${(2 * PI / LEN).toFixed(6)}),uP[k].x)))); }
         float n1=texture2D(tN,P/23.).r, n2=texture2D(tN,P/5.3).r, e=abs(P.x-rx)-hw;
         float road=smoothstep(.9,-.6,e+(n1*.6+n2*.4-.5)*3.2);
-        vec3 g=texture2D(tG,P/${gs.toFixed(1)}).rgb; ${gt === 'Noise' ? 'g=vec3(.72+.28*g.r)*(.86+.2*texture2D(tN,P/2.3).r);' : ''} g*=cG*1.25;
-        vec3 a=texture2D(tR,P/2.7).rgb*cR*1.15, b=texture2D(tP,P/2.4).rgb*cR*1.1; vec3 col=mix(g,mix(a,b,pz),road);
+        vec3 g=texture2D(tG,P/${(bare ? gs : 3.6).toFixed(1)}).rgb, v=texture2D(tV,P/4.1).rgb, w2=texture2D(tW,P/3.3).rgb; ${bare ? 'g=vec3(.72+.28*g.r)*(.86+.2*texture2D(tN,P/2.3).r); g*=cG*1.25; g=mix(g,v*cG,smoothstep(.62,.72,n1)*.55);' : 'g=mix(g,v,smoothstep(.5,.62,n1)); g=mix(g,w2,smoothstep(.5,.6,texture2D(tN,P/37.+.4).r)*.8); g*=cG*1.3;'}
+        vec2 uR=P/3., uQ=P/3.6; vec3 a=texture2D(tR,uR).rgb*cR*.98, b=texture2D(tP,uQ).rgb*cR*.95; float a0=lum(a),b0=lum(b); vec3 col=mix(g,mix(a,b,pz),road);
         col*=.8+.4*n1; col*=1.-.38*smoothstep(3.,-.2,abs(e-.6))*(1.-smoothstep(14.,40.,abs(P.x)));
-        diffuseColor.rgb*=col; vec2 nn=(texture2D(tRN,P/2.7).xy*2.-1.)*road*(1.-pz*.4); gN=normalize(vec3(nn.x*.9,1.,-nn.y*.9));`)
+        diffuseColor.rgb*=col; vec2 ra=vec2(a0-lum(texture2D(tR,uR+vec2(.005,0.)).rgb*cR),a0-lum(texture2D(tR,uR+vec2(0.,.005)).rgb*cR)), rb=vec2(b0-lum(texture2D(tP,uQ+vec2(.005,0.)).rgb*cR),b0-lum(texture2D(tP,uQ+vec2(0.,.005)).rgb*cR)), nn=mix(ra,rb,pz)*road*(1.-smoothstep(12.,34.,length(vViewPosition))); gN=normalize(vec3(nn.x*1.6,1.,nn.y*1.6));`)
       .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);');
   };
   m.customProgramCacheKey = () => 'g' + i; const z0 = i ? 0 : 60, z1 = i === 15 ? 120 : 0, L = LEN + z0 + z1;

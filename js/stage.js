@@ -1,6 +1,8 @@
 // The 3D side of the game: loading wards, the camera, walking, fights, the die and the bells. The story and the rules live elsewhere.
 import * as THREE from 'three';
 import { loadKit } from './kit.js';
+import { loadRaces, discard } from './races.js';
+import { prepare, settled, setSharpness } from './skins.js';
 import { defineProps } from './props.js';
 import { buildWard, buildGate, makeSky, roadX, half, LEN, THEME } from './wards.js';
 import { hero, npc, townsfolk, monster, boss, KIND, pose, useTextures } from './figures.js';
@@ -18,14 +20,14 @@ export async function makeStage(el, STORY, onProgress) {
   const size = () => { Wd = el.clientWidth || 1; Hd = el.clientHeight || 1; ren.setPixelRatio(ratio); ren.setSize(Wd, Hd, false); if (!api.framed) { free = { x: 0, y: 0, w: Wd, h: Hd }; seen = { ...free }; } };
   const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 1), sun = new THREE.DirectionalLight(0xffffff, 2), SR = 30; sun.castShadow = true; sun.shadow.mapSize.setScalar(touch ? 1024 : 2048); Object.assign(sun.shadow.camera, { left: -SR, right: SR, top: SR, bottom: -SR, near: 1, far: 150 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .05; sc.add(hemi, sun, sun.target);
   const lamps = Array.from({ length: 4 }, () => { const l = new THREE.PointLight(0xffffff, 0, 12, 1.7); sc.add(l); return l; }), flashL = new THREE.PointLight(0xffffff, 0, 24, 1.6); sc.add(flashL);
-  const kit = await loadKit(ren, onProgress); defineProps(kit); useTextures(kit.tex);
+  setSharpness(Math.min(8, ren.capabilities.getMaxAnisotropy())); const [kit] = await Promise.all([loadKit(ren, onProgress), loadRaces().catch(e => console.error(e))]); defineProps(kit); useTextures(kit.tex);
   const sky = makeSky(); sc.add(sky.o); const pm = new THREE.PMREMGenerator(ren), envS = new THREE.Scene(), envSky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 20), sky.o.material); envS.add(envSky); let env = null;
   const bellGeo = new THREE.LatheGeometry([[0, 1], [.12, .99], [.28, .95], [.38, .82], [.43, .6], [.47, .35], [.56, .1], [.7, -.05], [.82, -.14], [.8, -.2], [.72, -.16], [.5, .05], [.4, .35], [.36, .6], [.28, .78], [0, .84]].map(p => new THREE.Vector2(...p)), 32);
 
   /* ---- the ward around the party, and the next one behind the gate ---- */
   let ward = null, next = null, gIn = null, gOut = null, open = false; const actors = new THREE.Group(); sc.add(actors);
   let units = {}, people = [], crowd = [];
-  const clearPeople = () => { [...people, ...crowd].forEach(p => actors.remove(p.root)); people = []; crowd = []; };
+  const clearPeople = () => { [...people, ...crowd].forEach(p => { actors.remove(p.root); discard(p); }); people = []; crowd = []; };
   const person = (u, x, z, ry) => { u.root.position.set(x, 0, z); u.root.rotation.y = u.ry = ry; actors.add(u.root); return u; };
   function populate(i) {
     clearPeople(); const ch = STORY.chapters[i], r = rng(i * 31 + 7), inParty = new Set(Object.values(units).filter(u => u.id).map(u => u.id));
@@ -44,7 +46,7 @@ export async function makeStage(el, STORY, onProgress) {
     if (ward?.i === i) return; const had = next?.i === i ? next : null;
     if (shift && had) { ward.dispose(); gIn?.dispose(); gIn = gOut; gIn.group.position.z = 0; setLift(gIn, 0); ward = had; ward.group.position.z = 0; for (const u of Object.values(units)) u.root.position.z += LEN; trail.forEach(p => p.z += LEN); C3.t.z += LEN; C3.p.z += LEN; cam.position.z += LEN; gOut = had.gate; gOut.group.position.z = -LEN; next = null; }
     else { ward?.dispose(); next?.dispose(); next?.gate?.dispose(); gIn?.dispose(); if (gOut !== next?.gate) gOut?.dispose(); next = null; ward = buildWard(kit, i, STORY, bellGeo); sc.add(ward.group); gIn = buildGate(kit, i - 1); sc.add(gIn.group); gOut = i < 15 ? newGate(i, -LEN) : null; }
-    open = false; populate(i); atmosphere(i, !shift); if (shift && L()) { const u = L(), z0 = u.root.position.z, x0 = u.root.position.x; run(1300, t => { if (mode === 'fight') return; const z = lerp(z0, -8.5, t); u.root.position.z = z; u.root.position.x = lerp(x0, roadX(z), t); u.root.rotation.y = PI; u.march = t < 1 ? 5 : 0; }); C3.yaw = PI - .3; C3.pitch = .12; C3.snap = 1; }
+    prepare(i - 1, i, i + 1); open = false; populate(i); atmosphere(i, !shift); if (shift && L()) { const u = L(), z0 = u.root.position.z, x0 = u.root.position.x; run(1300, t => { if (mode === 'fight') return; const z = lerp(z0, -8.5, t); u.root.position.z = z; u.root.position.x = lerp(x0, roadX(z), t); u.root.rotation.y = PI; u.march = t < 1 ? 5 : 0; }); C3.yaw = PI - .3; C3.pitch = .12; C3.snap = 1; }
   }
   const newGate = (i, z) => { const g = buildGate(kit, i); g.group.position.z = z; sc.add(g.group); return g; };
   function openGate(fast) { if (open || !gOut) return; open = true; if (!next) { next = buildWard(kit, ward.i + 1, STORY, bellGeo); next.group.position.z = -LEN; sc.add(next.group); next.gate = ward.i + 1 < 15 ? newGate(ward.i + 1, -2 * LEN) : null; if (!next.gate) next.gate = { group: new THREE.Group(), port: new THREE.Group(), lift: 0, want: 0, dispose() {} }; } setLift(gOut, 4.7); if (fast) gOut.lift = 4.7; }
@@ -70,9 +72,9 @@ export async function makeStage(el, STORY, onProgress) {
   /* ---- party ---- */
   let lead = 'h0', trail = [], auto = null, mode = 'title', spot = null, spotCb = null, chestCb = null, vx = 0, vz = 0, stuck = 0;
   const hs = () => Object.keys(units).filter(k => k[0] === 'h').sort(), L = () => units[lead] || units[hs()[0]];
-  function remove(k) { actors.remove(units[k].root); delete units[k]; }
+  function remove(k) { actors.remove(units[k].root); discard(units[k]); delete units[k]; }
   function heroes(list, done = 0) { const old = {}; hs().forEach(k => { old[k] = units[k]; }); const tier = done >= 14 ? 2 : done >= 6 ? 2 : done >= 3 ? 1 : 0; const p0 = L() ? L().root.position.clone() : V(0, 0, -5), r0 = L()?.root.rotation.y ?? PI;
-    list.forEach((h, i) => { const k = 'h' + i, sig = h.cls + tier + i, o = old[k]; delete old[k]; let u = o; if (!o || o.sig !== sig) { u = hero(h.cls, h.cls === 'mate' ? 1 : i, tier); u.sig = sig; if (h.cls === 'mate') u.id = 'tove'; const p = o ? o.root.position : p0.clone().add(V((i % 2 ? 1 : -1) * Math.ceil(i / 2) * 1.1, 0, i ? .9 : 0)); u.root.position.copy(p); u.root.rotation.y = o ? o.root.rotation.y : r0; if (o) actors.remove(o.root); actors.add(u.root); units[k] = u; } if (h.hp != null) { u.down = h.hp <= 0; u.lie = u.down ? 1 : 0; } }); Object.keys(old).forEach(k => { actors.remove(old[k].root); delete units[k]; }); if (!units[lead]) lead = 'h0'; }
+    list.forEach((h, i) => { const k = 'h' + i, sig = [h.cls, tier, i, h.race, h.body, h.tone].join(), o = old[k]; delete old[k]; let u = o; if (!o || o.sig !== sig) { u = hero(h.cls, h.cls === 'mate' ? 1 : i, tier, { race: h.race || 'human', female: h.body === 'f', tone: h.tone || 0 }); u.sig = sig; if (h.cls === 'mate') u.id = 'tove'; const p = o ? o.root.position : p0.clone().add(V((i % 2 ? 1 : -1) * Math.ceil(i / 2) * 1.1, 0, i ? .9 : 0)); u.root.position.copy(p); u.root.rotation.y = o ? o.root.rotation.y : r0; if (o) { actors.remove(o.root); discard(o); } actors.add(u.root); units[k] = u; } if (h.hp != null) { u.down = h.hp <= 0; u.lie = u.down ? 1 : 0; } }); Object.keys(old).forEach(k => { actors.remove(old[k].root); discard(old[k]); delete units[k]; }); if (!units[lead]) lead = 'h0'; }
   function putParty(x, z, ry = PI) { trail = []; hs().sort(k => k === lead ? -1 : 0).forEach((k, i) => { const u = units[k]; u.root.position.set(x + (i ? (i % 2 ? 1 : -1) * .9 : 0), 0, z + Math.ceil(i / 2) * 1.2); u.root.rotation.y = ry; }); C3.yaw = ry + PI; C3.snap = 1; }
   // Where the party stands when a step begins. Used when a saved game is opened
   const START = { intro: [0, -8.5], try: [0, -8.5], tryR: 'try', fight: 'try', choice: 'fight', choiceR: 'choice', boss: 'choice', bell: 'boss', end: 'bell', gate: 'bell', finale: 'boss', epilogue: 'boss' };
@@ -145,7 +147,7 @@ export async function makeStage(el, STORY, onProgress) {
     const d = t.root.position.clone().sub(u.home), reach = (u.r || .5) + (t.r || .5) + .55, at = t.root.position.clone().sub(d.clone().normalize().multiplyScalar(Math.min(reach, d.length() * .8))); if (away && away !== u) await comeHome();
     if (u.root.position.distanceTo(at) > .4) await toward(u, at, clamp(u.home.distanceTo(at) * 75, 180, 420)); u.root.rotation.y = face(u, t.root.position); away = u; const s = act(u, 'swing', u.big ? 720 : 520); await run(u.big ? 400 : 270, () => { }); if (hit) { burst(mid(to), 0xfff0c4, 22, 3.6); flash(mid(to), 0xffe0b0, 26); } else if (!t.act && !t.down) { const p = t.root.position.clone(), sd = V(d.z, 0, -d.x).normalize(); run(300, q => t.root.position.copy(p).addScaledVector(sd, hop(q) * .45)); } await s; if (!more) await comeHome();
   }
-  const api = {
+  const api = { settled,
     kit, canvas, frame, go, openGate, heroes, foes, endFight, attack, comeHome, act: (k, n, ms) => units[k] && act(units[k], n, ms), get units() { return units; }, get ward() { return ward; }, get mode() { return mode; }, get people() { return people; }, LEN, C3, cam, sc, ren,
     hurt(k, big) { const u = units[k]; if (!u) return; shake = Math.max(shake, big ? .22 : .06); act(u, 'hurt', 360); burst(mid(k), k[0] === 'h' ? 0xff7a5a : 0xffe6a0, big ? 26 : 12, big ? 4 : 2.4); },
     async cast(k, kind, to) { const u = units[k]; if (!u) return; const c = KC[kind] ?? 0xffcf7a, p = u.root.position.clone().setY(.15); const a = act(u, 'cast', 800); wave(p, c, u.big ? 9 : 2.2, 800); burst(mid(k), c, 40, u.big ? 7 : 3); flash(mid(k), c, 90); await run(430, () => { }); if (to?.length) { const from = mid(k).add(V(0, u.h * .3, 0)); await Promise.all(to.filter(x => units[x]).map((x, i) => run(i * 60, () => { }).then(() => bolt(from, mid(x), c, 340, .26)))); shake = Math.max(shake, .16); } await a; },
